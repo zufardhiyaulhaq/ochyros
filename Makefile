@@ -2,6 +2,7 @@
 build:
 	go build -o bin/ochyros ./cmd/ochyros
 	go build -o bin/ochctl ./cmd/ochctl
+	go build -o bin/och ./cmd/och
 test:
 	go test -race ./...
 lint:

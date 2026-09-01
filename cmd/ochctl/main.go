@@ -89,7 +89,7 @@ func main() {
 			}
 		}}
 	watch.Flags().Int64Var(&since, "since", 0, "resume from this revision")
-	root.AddCommand(apply, get, list, watch, newTokensCmd(&addr, &credDir, &serverName), newCAPinCmd(&credDir))
+	root.AddCommand(apply, get, list, watch, newTokensCmd(&addr, &credDir, &serverName), newCAPinCmd(&credDir), newConnectorsCmd(&addr, &credDir, &serverName))
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
