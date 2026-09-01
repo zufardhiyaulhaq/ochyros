@@ -1,0 +1,52 @@
+// internal/telemetry/telemetry.go
+package telemetry
+
+import (
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+type Metrics struct {
+	TunnelUp    *prometheus.GaugeVec
+	Reconnects  *prometheus.CounterVec
+	Fallback    *prometheus.CounterVec
+	StreamsOpen prometheus.Gauge
+}
+
+func NewMetrics(reg prometheus.Registerer) *Metrics {
+	m := &Metrics{
+		TunnelUp: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "ochyros_tunnel_up", Help: "1 if a tunnel is up, per transport",
+		}, []string{"transport"}),
+		Reconnects: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ochyros_tunnel_reconnects_total", Help: "tunnel reconnects",
+		}, []string{"reason"}),
+		Fallback: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ochyros_transport_fallback_total", Help: "transport fallbacks",
+		}, []string{"from", "to"}),
+		StreamsOpen: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ochyros_tunnel_streams_open", Help: "open streams",
+		}),
+	}
+	reg.MustRegister(m.TunnelUp, m.Reconnects, m.Fallback, m.StreamsOpen)
+	return m
+}
+
+func DebugServer(addr string, reg *prometheus.Registry) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok"))
+	})
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+}
+
+func SetupLogging() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
+}
