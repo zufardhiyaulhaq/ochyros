@@ -127,6 +127,9 @@ func loadOrMakeCA(path string, key *ecdsa.PrivateKey, parent *tier, cn string) (
 func (ca *CA) TrustBundle() []*x509.Certificate { return []*x509.Certificate{ca.root.cert} }
 func (ca *CA) TrustBundlePEM() []byte           { return ca.root.pem }
 
+// TrustDomain returns the CA's trust domain (the DNS-format name set at Open).
+func (ca *CA) TrustDomain() string { return ca.trustDomain }
+
 func (ca *CA) SignHost(req HostCertRequest) (*Bundle, error) {
 	return ca.signLeaf(ca.host, req.PublicKey, req.ID, req.Generation, 24*time.Hour, req.DNSNames)
 }
