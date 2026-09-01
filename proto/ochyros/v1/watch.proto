@@ -1,0 +1,11 @@
+syntax = "proto3";
+package ochyros.v1;
+option go_package = "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1;apiv1";
+
+message Change { int64 revision = 1; string kind = 2; string name = 3; bytes value = 4; bool deleted = 5; }
+message WatchRequest { repeated string kinds = 1; int64 since_revision = 2; }
+message WatchEvent   { Change change = 1; }
+
+service WatchService {
+  rpc Watch(WatchRequest) returns (stream WatchEvent);
+}

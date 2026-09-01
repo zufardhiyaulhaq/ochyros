@@ -1,0 +1,21 @@
+syntax = "proto3";
+package ochyros.v1;
+option go_package = "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1;apiv1";
+
+message Resource { string kind = 1; string name = 2; bytes spec = 3; int64 revision = 4; }
+
+message ApplyRequest  { Resource resource = 1; int64 expected_revision = 2; }
+message ApplyResponse { Resource resource = 1; }
+message GetRequest    { string kind = 1; string name = 2; }
+message GetResponse   { Resource resource = 1; }
+message DeleteRequest { string kind = 1; string name = 2; int64 expected_revision = 3; }
+message DeleteResponse{}
+message ListRequest   { string kind = 1; }
+message ListResponse  { repeated Resource resources = 1; }
+
+service ResourceService {
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  rpc List(ListRequest) returns (ListResponse);
+}

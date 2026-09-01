@@ -1,0 +1,62 @@
+package main
+
+import (
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
+
+	"github.com/zufardhiyaulhaq/ochyros/internal/auth"
+	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
+)
+
+func newAuthCmd() *cobra.Command {
+	var listen, dataDir, caDir, outDir, trustDomain string
+	cmd := &cobra.Command{
+		Use:   "auth",
+		Short: "Run the control plane (CA + backend + watch stream)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			caObj, err := auth.RunBootstrap(auth.Bootstrap{CADir: caDir, OutDir: outDir, TrustDomain: trustDomain})
+			if err != nil {
+				return err
+			}
+			be, err := backend.OpenSQLite(dataDir)
+			if err != nil {
+				return err
+			}
+			defer be.Close()
+			serverCert, err := os.ReadFile(filepath.Join(outDir, "server.crt"))
+			if err != nil {
+				return err
+			}
+			serverKey, err := os.ReadFile(filepath.Join(outDir, "server.key"))
+			if err != nil {
+				return err
+			}
+			tlsCfg, err := auth.ServerTLS(caObj, serverCert, serverKey)
+			if err != nil {
+				return err
+			}
+			srv := auth.New(be, caObj, tlsCfg)
+			lis, err := net.Listen("tcp", listen)
+			if err != nil {
+				return err
+			}
+			go func() { <-cmd.Context().Done(); srv.GracefulStop() }()
+			if err := srv.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+				return err
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8444", "gRPC listen addr")
+	cmd.Flags().StringVar(&dataDir, "data", "ochyros.db", "sqlite database file path")
+	cmd.Flags().StringVar(&caDir, "ca-dir", "./ca", "CA key/cert directory")
+	cmd.Flags().StringVar(&outDir, "bootstrap-out", "./bootstrap", "where the admin credential is written")
+	cmd.Flags().StringVar(&trustDomain, "trust-domain", "", "DNS-format trust domain (required, immutable)")
+	cmd.MarkFlagRequired("trust-domain")
+	return cmd
+}
