@@ -9,10 +9,16 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
+	"log"
+	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"time"
 
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
+	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
@@ -62,6 +68,7 @@ func WriteIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
 }
 
 func LoadIdentity(dir string) (*Identity, error) {
+	recoverIdentity(dir)
 	certPEM, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
 	if err != nil {
 		return nil, err
@@ -112,4 +119,168 @@ func EnsureIdentity(ctx context.Context, cfg Config) (*Identity, error) {
 		return nil, err
 	}
 	return LoadIdentity(cfg.IdentityDir)
+}
+
+// recoverIdentity completes an interrupted ReplaceIdentity swap (crash between the
+// two renames leaves dir absent but a complete identity in dir.new or dir.old).
+func recoverIdentity(dir string) {
+	if _, err := os.Stat(dir); err == nil {
+		return
+	}
+	if _, err := os.Stat(dir + ".new"); err == nil {
+		_ = os.Rename(dir+".new", dir)
+		_ = os.RemoveAll(dir + ".old") // sweep the stale backup left by the interrupted swap
+		return
+	}
+	if _, err := os.Stat(dir + ".old"); err == nil {
+		_ = os.Rename(dir+".old", dir)
+	}
+}
+
+// ReplaceIdentity persists a new identity crash-safely: it refuses an unloadable
+// pair, stages the full identity in dir.new, verifies it, then swaps it into place
+// (dir→dir.old, dir.new→dir, remove backup). The previous identity stays loadable
+// on any failure.
+func ReplaceIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
+	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
+		return fmt.Errorf("enroll: refusing to persist unloadable identity: %w", err)
+	}
+	stage := dir + ".new"
+	if err := os.RemoveAll(stage); err != nil {
+		return err
+	}
+	if err := WriteIdentity(stage, certPEM, keyPEM, caPEM); err != nil {
+		return err
+	}
+	if _, err := LoadIdentity(stage); err != nil {
+		return fmt.Errorf("enroll: staged identity unloadable: %w", err)
+	}
+	backup := dir + ".old"
+	_ = os.RemoveAll(backup)
+	if _, err := os.Stat(dir); err == nil {
+		if err := os.Rename(dir, backup); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(stage, dir); err != nil {
+		_ = os.Rename(backup, dir) // best-effort rollback
+		return err
+	}
+	_ = os.RemoveAll(backup)
+	return nil
+}
+
+type RenewConfig struct {
+	IdentityDir string
+	AuthAddress string
+}
+
+// renewAt returns when to renew: 50–70% of the way through the cert's TTL, jittered.
+func renewAt(notBefore, notAfter time.Time) time.Time {
+	ttl := notAfter.Sub(notBefore)
+	return notBefore.Add(time.Duration(float64(ttl) * (0.5 + mrand.Float64()*0.2)))
+}
+
+func leafOf(id *Identity) (*x509.Certificate, error) {
+	if len(id.TLS.Certificate) == 0 {
+		return nil, fmt.Errorf("enroll: identity has no certificate")
+	}
+	return x509.ParseCertificate(id.TLS.Certificate[0])
+}
+
+// CurrentGeneration reads the generation of the identity's current leaf cert.
+func CurrentGeneration(dir string) (int64, error) {
+	id, err := LoadIdentity(dir)
+	if err != nil {
+		return 0, err
+	}
+	leaf, err := leafOf(id)
+	if err != nil {
+		return 0, err
+	}
+	g, _ := ca.GenerationFromCert(leaf)
+	return g, nil
+}
+
+// RenewOnce renews the identity once (new keypair + CSR, mTLS Renew, atomic replace),
+// returning the new generation.
+func RenewOnce(ctx context.Context, cfg RenewConfig) (int64, error) {
+	id, err := LoadIdentity(cfg.IdentityDir)
+	if err != nil {
+		return 0, err
+	}
+	leaf, err := leafOf(id)
+	if err != nil {
+		return 0, err
+	}
+	if len(leaf.URIs) != 1 {
+		return 0, fmt.Errorf("enroll: current cert has no SPIFFE SAN")
+	}
+	sid, err := identity.ParseSpiffeID(leaf.URIs[0])
+	if err != nil {
+		return 0, err
+	}
+	csrDER, keyPEM, err := generateCSR(sid.ID)
+	if err != nil {
+		return 0, err
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(id.CABundlePEM)
+	tc := &tls.Config{
+		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{id.TLS}, RootCAs: pool,
+		ServerName: "localhost", CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+	conn, err := grpc.NewClient(cfg.AuthAddress, grpc.WithTransportCredentials(credentials.NewTLS(tc)))
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	resp, err := apiv1.NewRenewServiceClient(conn).Renew(ctx, &apiv1.RenewRequest{Csr: csrDER})
+	if err != nil {
+		return 0, err
+	}
+	certChain := append(append([]byte{}, resp.CertPem...), resp.ChainPem...)
+	if err := ReplaceIdentity(cfg.IdentityDir, certChain, keyPEM, resp.CaBundlePem); err != nil {
+		return 0, err
+	}
+	return CurrentGeneration(cfg.IdentityDir)
+}
+
+// RenewLoop renews on a jittered schedule, retrying with backoff+alarm until expiry.
+func RenewLoop(ctx context.Context, cfg RenewConfig) error {
+	for {
+		id, err := LoadIdentity(cfg.IdentityDir)
+		if err != nil {
+			return err
+		}
+		leaf, err := leafOf(id)
+		if err != nil {
+			return err
+		}
+		if wait := time.Until(renewAt(leaf.NotBefore, leaf.NotAfter)); wait > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
+		}
+		backoff := time.Second
+		for {
+			if _, err := RenewOnce(ctx, cfg); err == nil {
+				break
+			} else if time.Now().After(leaf.NotAfter) {
+				return fmt.Errorf("enroll: certificate expired before renewal succeeded; re-join required: %w", err)
+			} else {
+				log.Printf("renew failed, retrying in %s (ALARM): %v", backoff, err)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff):
+			}
+			if backoff < time.Minute {
+				backoff *= 2
+			}
+		}
+	}
 }

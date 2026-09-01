@@ -11,6 +11,7 @@ import (
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
 	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
+	"github.com/zufardhiyaulhaq/ochyros/internal/gen"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/token"
 	"google.golang.org/grpc"
@@ -85,6 +86,14 @@ func (s *server) Join(ctx context.Context, req *apiv1.JoinRequest) (*apiv1.JoinR
 	if err != nil {
 		log.Printf("join method=token host_id=%q result=error reason=sign", req.HostId)
 		return nil, status.Error(codes.Internal, "issuance failed")
+	}
+	// 5. reset the identity's generation record to 0 — a fresh join is the
+	// authoritative generation reset, so a re-joined node's gen-0 cert renews
+	// cleanly and an old cloned cert becomes anomalous. Failing here fails the
+	// join (Internal) so the agent retries rather than proceed with no record.
+	if err := gen.Reset(ctx, s.b, id.String()); err != nil {
+		log.Printf("join method=token host_id=%q result=error reason=gen_reset", req.HostId)
+		return nil, status.Error(codes.Internal, "join failed")
 	}
 	log.Printf("join method=token host_id=%q token_id=%q spiffe=%s result=ok", req.HostId, tokID, id.String())
 	return &apiv1.JoinResponse{CertPem: bundle.CertPEM, ChainPem: bundle.ChainPEM, CaBundlePem: s.ca.TrustBundlePEM()}, nil

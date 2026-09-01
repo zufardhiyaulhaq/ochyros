@@ -48,6 +48,7 @@ func New(b backend.Backend, caObj *ca.CA, serverTLS *tls.Config) *grpc.Server {
 	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	apiv1.RegisterResourceServiceServer(s, &resourceSvc{b: b})
 	apiv1.RegisterWatchServiceServer(s, &watchSvc{b: b})
+	apiv1.RegisterRenewServiceServer(s, &renewSvc{b: b, ca: caObj})
 	return s
 }
 

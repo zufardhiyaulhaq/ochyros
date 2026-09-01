@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
 	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
+	"github.com/zufardhiyaulhaq/ochyros/internal/gen"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/token"
 	"google.golang.org/grpc/codes"
@@ -76,6 +78,26 @@ func TestJoinIssuesVerifiableHostCert(t *testing.T) {
 	want := identity.SpiffeID{TrustDomain: "ochyros.acme.example", Kind: "host", ID: "n1"}
 	if len(leaf.URIs) != 1 || leaf.URIs[0].String() != want.String() {
 		t.Fatalf("bad SPIFFE SAN: %v", leaf.URIs)
+	}
+}
+
+func TestJoinCreatesGenerationRecordAtZero(t *testing.T) {
+	s, b, _ := fixtures(t) // existing helper: server + backend + ca
+	full := storeToken(t, b)
+	resp, err := s.Join(context.Background(), &apiv1.JoinRequest{Token: full, Csr: makeCSR(t, "n1"), HostId: "n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp
+	// the join must have created a generation record at 0 for spiffe://<td>/host/n1
+	sid := identity.SpiffeID{TrustDomain: "ochyros.acme.example", Kind: "host", ID: "n1"}
+	r, err := b.Get(context.Background(), gen.Kind, sid.String())
+	if err != nil {
+		t.Fatalf("no generation record after join: %v", err)
+	}
+	var rec gen.Record
+	if err := json.Unmarshal(r.Spec, &rec); err != nil || rec.Generation != 0 {
+		t.Fatalf("join generation record = %+v %v, want {0}", rec, err)
 	}
 }
 
