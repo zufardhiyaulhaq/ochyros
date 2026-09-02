@@ -20,6 +20,10 @@ type Metrics struct {
 	SSHSessions        *prometheus.CounterVec // label: result (ok|denied|error)
 	SSHSessionsActive  prometheus.Gauge
 	SSHSessionDuration prometheus.Histogram
+
+	NativeSessions        *prometheus.CounterVec // label: result (ok|denied|error)
+	NativeSessionsActive  prometheus.Gauge
+	NativeSessionDuration prometheus.Histogram
 }
 
 func NewMetrics(reg prometheus.Registerer) *Metrics {
@@ -45,9 +49,19 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		SSHSessionDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name: "ochyros_ssh_session_duration_seconds", Help: "ssh session duration", Buckets: prometheus.DefBuckets,
 		}),
+		NativeSessions: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ochyros_native_sessions_total", Help: "native sessions by result",
+		}, []string{"result"}),
+		NativeSessionsActive: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ochyros_native_sessions_active", Help: "active native sessions",
+		}),
+		NativeSessionDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "ochyros_native_session_duration_seconds", Help: "native session duration", Buckets: prometheus.DefBuckets,
+		}),
 	}
 	reg.MustRegister(m.TunnelUp, m.Reconnects, m.Fallback, m.StreamsOpen,
-		m.SSHSessions, m.SSHSessionsActive, m.SSHSessionDuration)
+		m.SSHSessions, m.SSHSessionsActive, m.SSHSessionDuration,
+		m.NativeSessions, m.NativeSessionsActive, m.NativeSessionDuration)
 	return m
 }
 

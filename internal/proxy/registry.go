@@ -61,9 +61,10 @@ func (r *registry) closeAll() {
 	}
 }
 
-// route resolves a ClientHello to a tunnel. M3a serves only "ssh".
+// route resolves a ClientHello to a tunnel. It serves node-routed "ssh" and the
+// native "session" protocol; the proxy stays a dumb relay for both (D-04).
 func route(reg *registry, hello wire.ClientHello) (tunnel.Tunnel, error) {
-	if hello.Protocol != "ssh" {
+	if hello.Protocol != "ssh" && hello.Protocol != "session" {
 		return nil, &routeError{"unsupported client protocol " + hello.Protocol}
 	}
 	t, ok := reg.get(hello.Node)
@@ -108,7 +109,8 @@ func handleSSHRouted(ctx context.Context, clientRead io.Reader, clientWrite net.
 		return err
 	}
 	defer stream.Close()
-	if err := wire.WriteDialRequest(stream, wire.DialRequest{Protocol: "ssh", RequestID: hello.RequestID}); err != nil {
+	// Pass the client's protocol through unchanged; the proxy is a dumb relay (D-04).
+	if err := wire.WriteDialRequest(stream, wire.DialRequest{Protocol: hello.Protocol, RequestID: hello.RequestID}); err != nil {
 		return err
 	}
 	go func() { io.Copy(stream, clientRead); stream.Close() }()

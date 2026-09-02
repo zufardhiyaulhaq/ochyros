@@ -110,10 +110,11 @@ func (p *Proxy) serveClient(ctx context.Context, c net.Conn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	switch hello.Protocol {
-	case "ssh":
-		// The relay's final copy returns a benign error on every normal disconnect,
-		// so (as in the M1 path) the returned error is not logged; a routing miss
-		// simply closes the client connection.
+	case "ssh", "session":
+		// Both take the registry-route path; the proxy relays bytes without
+		// inspecting them (D-04). The relay's final copy returns a benign error
+		// on every normal disconnect, so (as in the M1 path) the returned error
+		// is not logged; a routing miss simply closes the client connection.
 		_ = handleSSHRouted(ctx, br, c, p.reg, hello)
 	case "tcp":
 		p.mu.RLock()

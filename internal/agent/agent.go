@@ -18,9 +18,15 @@ type SSHHandler interface {
 	Serve(stream net.Conn, sessionID string) error
 }
 
+// SessionHandler serves the native session protocol on a relayed stream.
+type SessionHandler interface {
+	Serve(stream net.Conn, sessionID string) error
+}
+
 type Config struct {
-	Allowlist []string   // exact host:port targets the proxy may name (SSRF guard)
-	SSH       SSHHandler // optional; when set, Protocol=="ssh" streams go here
+	Allowlist []string       // exact host:port targets the proxy may name (SSRF guard)
+	SSH       SSHHandler     // optional; when set, Protocol=="ssh" streams go here
+	Session   SessionHandler // optional; when set, Protocol=="session" streams go here
 }
 
 // prefixConn presents br's buffered-then-stream bytes for reads while delegating
@@ -69,6 +75,19 @@ func handle(stream net.Conn, cfg Config) {
 		sc := prefixConn{r: io.MultiReader(br, stream), Conn: stream}
 		if err := cfg.SSH.Serve(sc, req.RequestID); err != nil {
 			slog.Warn("agent: ssh session ended", "err", err, "request_id", req.RequestID)
+		}
+		return
+	}
+	if req.Protocol == "session" {
+		if cfg.Session == nil {
+			slog.Warn("agent: session stream but no Session handler configured")
+			return
+		}
+		// br may hold session bytes already read past the preamble; present them
+		// first, then the raw stream, while delegating writes/close to stream.
+		sc := prefixConn{r: io.MultiReader(br, stream), Conn: stream}
+		if err := cfg.Session.Serve(sc, req.RequestID); err != nil {
+			slog.Warn("agent: native session ended", "err", err, "request_id", req.RequestID)
 		}
 		return
 	}

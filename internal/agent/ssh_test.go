@@ -36,3 +36,18 @@ func TestHandleDispatchesSSH(t *testing.T) {
 	}
 	_ = bufio.NewReader(c1)
 }
+
+func TestHandleDispatchesSession(t *testing.T) {
+	stub := &stubSSH{got: make(chan string, 1)} // reuse the stub shape from the ssh dispatch test
+	c1, c2 := net.Pipe()
+	go handle(c2, Config{Session: stub})
+	go func() { wire.WriteDialRequest(c1, wire.DialRequest{Protocol: "session", RequestID: "req-s"}) }()
+	select {
+	case sid := <-stub.got:
+		if sid != "req-s" {
+			t.Fatalf("sessionID=%q", sid)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("session stream not dispatched to the Session handler")
+	}
+}

@@ -54,6 +54,17 @@ func TestRegistryAddGetRemove(t *testing.T) {
 	}
 }
 
+func TestRouteSession(t *testing.T) {
+	r := newRegistry()
+	r.add("node-7", &regTunnel{id: "node-7"})
+	if _, err := route(r, wire.ClientHello{Protocol: "session", Node: "node-7"}); err != nil {
+		t.Fatalf("session to a known node should route: %v", err)
+	}
+	if _, err := route(r, wire.ClientHello{Protocol: "bogus", Node: "node-7"}); err == nil {
+		t.Fatal("an unknown protocol must be rejected")
+	}
+}
+
 func TestRouteUnknownNode(t *testing.T) {
 	r := newRegistry()
 	if _, err := route(r, wire.ClientHello{Protocol: "ssh", Node: "missing"}); err == nil {

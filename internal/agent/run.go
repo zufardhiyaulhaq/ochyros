@@ -18,6 +18,9 @@ type Options struct {
 	// SSH is optional; when set, Protocol=="ssh" streams are served by it.
 	SSH SSHHandler
 
+	// Session is optional; when set, Protocol=="session" streams are served by it.
+	Session SessionHandler
+
 	// TCPTransport is optional. When set, RunSupervised races Transport
 	// (expected to be QUIC) against TCPTransport via tunnel.DialRace instead
 	// of dialing Transport alone. When nil, the existing single-transport
@@ -36,5 +39,5 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer t.Close()
-	return Serve(ctx, t, Config{Allowlist: opts.Allowlist, SSH: opts.SSH})
+	return Serve(ctx, t, Config{Allowlist: opts.Allowlist, SSH: opts.SSH, Session: opts.Session})
 }

@@ -4,16 +4,30 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/cobra"
 	"github.com/zufardhiyaulhaq/ochyros/internal/agent"
 	"github.com/zufardhiyaulhaq/ochyros/internal/enroll"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
+	"github.com/zufardhiyaulhaq/ochyros/internal/session"
 	"github.com/zufardhiyaulhaq/ochyros/internal/sshsrv"
 	"github.com/zufardhiyaulhaq/ochyros/internal/telemetry"
 	"github.com/zufardhiyaulhaq/ochyros/internal/tunnel"
 )
+
+// sessionAdapter satisfies agent.SessionHandler by terminating the client mTLS
+// and running the native session protocol via internal/session.Serve.
+type sessionAdapter struct {
+	tls      *tls.Config
+	allowEnv []string
+	m        *telemetry.Metrics
+}
+
+func (a sessionAdapter) Serve(stream net.Conn, sessionID string) error {
+	return session.Serve(stream, a.tls, a.allowEnv, a.m, sessionID)
+}
 
 func newAgentCmd() *cobra.Command {
 	var (
@@ -76,6 +90,16 @@ func newAgentCmd() *cobra.Command {
 				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
 			}
 
+			// Native session server terminates the client mTLS: it presents this
+			// agent's host cert and RequireAndVerifyClientCert vs the User CA root.
+			sessionTLS := &tls.Config{
+				MinVersion:       tls.VersionTLS13,
+				Certificates:     []tls.Certificate{id.TLS},
+				ClientAuth:       tls.RequireAndVerifyClientCert,
+				ClientCAs:        pool,
+				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+			}
+
 			var tr tunnel.Transport
 			switch transport {
 			case "quic":
@@ -95,6 +119,7 @@ func newAgentCmd() *cobra.Command {
 				Allowlist: allow,
 				TLS:       tunnelTLS,
 				SSH:       sshSrv,
+				Session:   sessionAdapter{tls: sessionTLS, allowEnv: []string{"LANG", "LC_ALL", "TERM"}, m: m},
 				Metrics:   m,
 			})
 		},

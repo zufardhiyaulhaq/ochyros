@@ -14,7 +14,7 @@ import (
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{Use: "och", Short: "Ochyros user CLI"}
 	root.SilenceUsage, root.SilenceErrors = true, true
-	root.AddCommand(newLoginCmd(), newProxyCmd(), newConfigCmd())
+	root.AddCommand(newLoginCmd(), newProxyCmd(), newConfigCmd(), newSSHCmd())
 	return root
 }
 

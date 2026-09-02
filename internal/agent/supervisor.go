@@ -44,7 +44,7 @@ func RunSupervised(ctx context.Context, opts Options) error {
 			if opts.Metrics != nil {
 				opts.Metrics.TunnelUp.WithLabelValues(name).Set(1)
 			}
-			tunnelErr := Serve(ctx, t, Config{Allowlist: opts.Allowlist, SSH: opts.SSH}) // returns when the tunnel dies
+			tunnelErr := Serve(ctx, t, Config{Allowlist: opts.Allowlist, SSH: opts.SSH, Session: opts.Session}) // returns when the tunnel dies
 			t.Close()
 			slog.Warn("agent: tunnel closed", "err", tunnelErr)
 			if opts.Metrics != nil {
