@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/wire"
 )
 
@@ -15,6 +16,7 @@ type fakeTunnel struct{ agentSide, proxySide net.Conn }
 
 func (f *fakeTunnel) OpenStream(context.Context) (net.Conn, error)   { return f.proxySide, nil }
 func (f *fakeTunnel) AcceptStream(context.Context) (net.Conn, error) { panic("proxy never accepts") }
+func (f *fakeTunnel) PeerIdentity() (identity.SpiffeID, bool)        { return identity.SpiffeID{}, false }
 func (f *fakeTunnel) Close() error                                   { return nil }
 
 func TestHandleClientOpensStreamAndPipes(t *testing.T) {

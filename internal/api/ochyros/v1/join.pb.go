@@ -94,6 +94,8 @@ type JoinResponse struct {
 	CertPem       []byte                 `protobuf:"bytes,1,opt,name=cert_pem,json=certPem,proto3" json:"cert_pem,omitempty"`
 	ChainPem      []byte                 `protobuf:"bytes,2,opt,name=chain_pem,json=chainPem,proto3" json:"chain_pem,omitempty"`
 	CaBundlePem   []byte                 `protobuf:"bytes,3,opt,name=ca_bundle_pem,json=caBundlePem,proto3" json:"ca_bundle_pem,omitempty"`
+	SshHostCert   []byte                 `protobuf:"bytes,4,opt,name=ssh_host_cert,json=sshHostCert,proto3" json:"ssh_host_cert,omitempty"`
+	SshUserCa     []byte                 `protobuf:"bytes,5,opt,name=ssh_user_ca,json=sshUserCa,proto3" json:"ssh_user_ca,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -149,6 +151,20 @@ func (x *JoinResponse) GetCaBundlePem() []byte {
 	return nil
 }
 
+func (x *JoinResponse) GetSshHostCert() []byte {
+	if x != nil {
+		return x.SshHostCert
+	}
+	return nil
+}
+
+func (x *JoinResponse) GetSshUserCa() []byte {
+	if x != nil {
+		return x.SshUserCa
+	}
+	return nil
+}
+
 var File_ochyros_v1_join_proto protoreflect.FileDescriptor
 
 const file_ochyros_v1_join_proto_rawDesc = "" +
@@ -162,11 +178,13 @@ const file_ochyros_v1_join_proto_rawDesc = "" +
 	"\x06labels\x18\x04 \x03(\v2#.ochyros.v1.JoinRequest.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"j\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xae\x01\n" +
 	"\fJoinResponse\x12\x19\n" +
 	"\bcert_pem\x18\x01 \x01(\fR\acertPem\x12\x1b\n" +
 	"\tchain_pem\x18\x02 \x01(\fR\bchainPem\x12\"\n" +
-	"\rca_bundle_pem\x18\x03 \x01(\fR\vcaBundlePem2H\n" +
+	"\rca_bundle_pem\x18\x03 \x01(\fR\vcaBundlePem\x12\"\n" +
+	"\rssh_host_cert\x18\x04 \x01(\fR\vsshHostCert\x12\x1e\n" +
+	"\vssh_user_ca\x18\x05 \x01(\fR\tsshUserCa2H\n" +
 	"\vJoinService\x129\n" +
 	"\x04Join\x12\x17.ochyros.v1.JoinRequest\x1a\x18.ochyros.v1.JoinResponseBBZ@github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1;apiv1b\x06proto3"
 

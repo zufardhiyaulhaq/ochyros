@@ -12,6 +12,7 @@ import (
 	"github.com/zufardhiyaulhaq/ochyros/internal/proxy"
 	"github.com/zufardhiyaulhaq/ochyros/internal/tlsutil"
 	"github.com/zufardhiyaulhaq/ochyros/internal/tunnel"
+	"github.com/zufardhiyaulhaq/ochyros/internal/wire"
 )
 
 // startEcho returns a listener that echoes and its address.
@@ -85,6 +86,11 @@ func testEndToEnd(t *testing.T, tr tunnel.Transport) {
 	}
 	defer conn.Close()
 
+	// M3a routing churn: the client port now speaks the ClientHello preamble for
+	// every protocol; "tcp" selects the M1 fixed-upstream relay.
+	if err := wire.WriteClientHello(conn, wire.ClientHello{Protocol: "tcp"}); err != nil {
+		t.Fatal(err)
+	}
 	conn.Write([]byte("byte"))
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(conn, buf); err != nil {
@@ -128,6 +134,11 @@ func TestReconnect(t *testing.T) {
 			}
 			c, err := net.Dial("tcp", px.ClientAddr())
 			if err != nil {
+				continue
+			}
+			// M3a routing churn: write the "tcp" ClientHello preamble before payload.
+			if err := wire.WriteClientHello(c, wire.ClientHello{Protocol: "tcp"}); err != nil {
+				c.Close()
 				continue
 			}
 			c.Write([]byte("hi"))

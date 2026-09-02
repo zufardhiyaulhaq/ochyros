@@ -16,6 +16,10 @@ type Metrics struct {
 	Reconnects  *prometheus.CounterVec
 	Fallback    *prometheus.CounterVec
 	StreamsOpen prometheus.Gauge
+
+	SSHSessions        *prometheus.CounterVec // label: result (ok|denied|error)
+	SSHSessionsActive  prometheus.Gauge
+	SSHSessionDuration prometheus.Histogram
 }
 
 func NewMetrics(reg prometheus.Registerer) *Metrics {
@@ -32,8 +36,18 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		StreamsOpen: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ochyros_tunnel_streams_open", Help: "open streams",
 		}),
+		SSHSessions: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "ochyros_ssh_sessions_total", Help: "ssh sessions by result",
+		}, []string{"result"}),
+		SSHSessionsActive: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ochyros_ssh_sessions_active", Help: "active ssh sessions",
+		}),
+		SSHSessionDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "ochyros_ssh_session_duration_seconds", Help: "ssh session duration", Buckets: prometheus.DefBuckets,
+		}),
 	}
-	reg.MustRegister(m.TunnelUp, m.Reconnects, m.Fallback, m.StreamsOpen)
+	reg.MustRegister(m.TunnelUp, m.Reconnects, m.Fallback, m.StreamsOpen,
+		m.SSHSessions, m.SSHSessionsActive, m.SSHSessionDuration)
 	return m
 }
 

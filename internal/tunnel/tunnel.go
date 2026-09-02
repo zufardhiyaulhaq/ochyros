@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"net"
 	"time"
+
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 )
 
 // Tunnel is a mux over one agent↔proxy connection. Convention (the inversion):
@@ -13,7 +15,23 @@ import (
 type Tunnel interface {
 	OpenStream(ctx context.Context) (net.Conn, error)
 	AcceptStream(ctx context.Context) (net.Conn, error)
+	// PeerIdentity returns the verified SPIFFE id of the connection's peer
+	// (from its host-cert mTLS leaf), and whether one was available.
+	PeerIdentity() (identity.SpiffeID, bool)
 	Close() error
+}
+
+// spiffeFromState extracts the verified peer's SPIFFE id from a TLS handshake state.
+func spiffeFromState(cs tls.ConnectionState) (identity.SpiffeID, bool) {
+	if len(cs.VerifiedChains) == 0 || len(cs.VerifiedChains[0]) == 0 {
+		return identity.SpiffeID{}, false
+	}
+	leaf := cs.VerifiedChains[0][0]
+	if len(leaf.URIs) != 1 {
+		return identity.SpiffeID{}, false
+	}
+	id, err := identity.ParseSpiffeID(leaf.URIs[0])
+	return id, err == nil
 }
 
 // Listener accepts inbound tunnels (proxy side).

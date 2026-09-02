@@ -148,7 +148,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 	certChain := append(append([]byte{}, b.CertPEM...), b.ChainPEM...)
 
 	dir := t.TempDir()
-	if err := WriteIdentity(dir, certChain, keyPEM, caObj.TrustBundlePEM()); err != nil {
+	if err := WriteIdentity(dir, certChain, keyPEM, caObj.TrustBundlePEM(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	id, err := LoadIdentity(dir)

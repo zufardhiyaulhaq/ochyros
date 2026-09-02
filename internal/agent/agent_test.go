@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/wire"
 )
 
@@ -16,6 +17,7 @@ type fakeTunnel struct {
 	done   chan struct{}
 }
 
+func (f *fakeTunnel) PeerIdentity() (identity.SpiffeID, bool)      { return identity.SpiffeID{}, false }
 func (f *fakeTunnel) OpenStream(context.Context) (net.Conn, error) { panic("agent never opens") }
 func (f *fakeTunnel) AcceptStream(ctx context.Context) (net.Conn, error) {
 	if f.stream != nil {

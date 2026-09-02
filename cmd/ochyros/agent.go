@@ -1,23 +1,27 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/cobra"
 	"github.com/zufardhiyaulhaq/ochyros/internal/agent"
+	"github.com/zufardhiyaulhaq/ochyros/internal/enroll"
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
+	"github.com/zufardhiyaulhaq/ochyros/internal/sshsrv"
 	"github.com/zufardhiyaulhaq/ochyros/internal/telemetry"
-	"github.com/zufardhiyaulhaq/ochyros/internal/tlsutil"
 	"github.com/zufardhiyaulhaq/ochyros/internal/tunnel"
 )
 
 func newAgentCmd() *cobra.Command {
 	var (
-		proxyAddr string
-		allow     []string
-		certDir   string
-		transport string
-		debugAddr string
+		proxyAddr   string
+		allow       []string
+		identityDir string
+		transport   string
+		debugAddr   string
 	)
 	cmd := &cobra.Command{
 		Use:   "agent",
@@ -25,12 +29,52 @@ func newAgentCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			telemetry.SetupLogging()
 
-			clientTLS, err := tlsutil.LoadClientTLS(certDir)
+			id, err := enroll.EnsureIdentity(cmd.Context(), enroll.Config{IdentityDir: identityDir})
 			if err != nil {
-				return fmt.Errorf("agent: load client TLS: %w", err)
+				return fmt.Errorf("agent: ensure identity: %w", err)
 			}
-			// The dev leaves use CN "proxy"; set ServerName so verification works.
-			clientTLS.ServerName = "proxy"
+
+			hostSigner, err := enroll.SSHHostSigner(id)
+			if err != nil {
+				return fmt.Errorf("agent: ssh host signer: %w", err)
+			}
+			userCA, err := enroll.SSHUserCA(id)
+			if err != nil {
+				return fmt.Errorf("agent: ssh user CA: %w", err)
+			}
+			// this agent's host id from its cert SPIFFE SAN
+			leaf, err := x509.ParseCertificate(id.TLS.Certificate[0])
+			if err != nil {
+				return fmt.Errorf("agent: parse identity leaf: %w", err)
+			}
+			if len(leaf.URIs) == 0 {
+				return fmt.Errorf("agent: identity cert has no SPIFFE SAN")
+			}
+			sid, err := identity.ParseSpiffeID(leaf.URIs[0])
+			if err != nil {
+				return fmt.Errorf("agent: parse spiffe id: %w", err)
+			}
+			reg := prometheus.NewRegistry()
+			m := telemetry.NewMetrics(reg)
+
+			sshSrv := sshsrv.New(sshsrv.Config{
+				UserCA:     userCA,
+				HostSigner: hostSigner,
+				AllowEnv:   []string{"LANG", "LC_ALL", "TERM"},
+				NodeID:     sid.ID,
+				Metrics:    m,
+			})
+
+			pool := x509.NewCertPool()
+			pool.AppendCertsFromPEM(id.CABundlePEM)
+			tunnelTLS := &tls.Config{
+				MinVersion:       tls.VersionTLS13,
+				Certificates:     []tls.Certificate{id.TLS},
+				RootCAs:          pool,
+				ServerName:       "localhost",
+				NextProtos:       []string{"och"},
+				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+			}
 
 			var tr tunnel.Transport
 			switch transport {
@@ -42,9 +86,6 @@ func newAgentCmd() *cobra.Command {
 				return fmt.Errorf("agent: unknown --transport %q (want quic or yamux)", transport)
 			}
 
-			reg := prometheus.NewRegistry()
-			m := telemetry.NewMetrics(reg)
-
 			srv := telemetry.DebugServer(debugAddr, reg)
 			go srv.ListenAndServe()
 
@@ -52,14 +93,15 @@ func newAgentCmd() *cobra.Command {
 				Transport: tr,
 				ProxyAddr: proxyAddr,
 				Allowlist: allow,
-				TLS:       clientTLS,
+				TLS:       tunnelTLS,
+				SSH:       sshSrv,
 				Metrics:   m,
 			})
 		},
 	}
 	cmd.Flags().StringVar(&proxyAddr, "proxy", "127.0.0.1:8443", "address of the proxy's tunnel listener")
 	cmd.Flags().StringSliceVar(&allow, "allow", nil, "allowed upstream targets (host:port), repeatable")
-	cmd.Flags().StringVar(&certDir, "cert-dir", "./dev-certs", "directory with the dev PKI (see gen-dev-certs)")
+	cmd.Flags().StringVar(&identityDir, "identity-dir", "./identity", "persisted host identity dir (see join)")
 	cmd.Flags().StringVar(&transport, "transport", "quic", "tunnel transport: quic or yamux")
 	cmd.Flags().StringVar(&debugAddr, "debug-addr", "127.0.0.1:8081", "address for /healthz and /metrics")
 	return cmd

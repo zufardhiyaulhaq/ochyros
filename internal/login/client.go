@@ -13,7 +13,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/zufardhiyaulhaq/ochyros/internal/enroll"
 	"github.com/zufardhiyaulhaq/ochyros/internal/seal"
@@ -138,8 +142,27 @@ func RunLogin(ctx context.Context, cfg LoginConfig, open func(url string) error)
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 	certChain := append(append([]byte{}, pl.CertPEM...), pl.ChainPEM...)
-	if err := enroll.ReplaceIdentity(cfg.IdentityDir, certChain, keyPEM, pl.CABundlePEM); err != nil {
+	if err := enroll.ReplaceIdentity(cfg.IdentityDir, certChain, keyPEM, pl.CABundlePEM, nil, nil); err != nil {
 		return nil, err
+	}
+
+	// OpenSSH-format private key for `ssh -i` / IdentityFile
+	blk, err := ssh.MarshalPrivateKey(idPriv, "ochyros")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(cfg.IdentityDir, "id_ed25519"), pem.EncodeToMemory(blk), 0o600); err != nil {
+		return nil, err
+	}
+	if len(pl.SSHCert) > 0 {
+		if err := os.WriteFile(filepath.Join(cfg.IdentityDir, "id_ed25519-cert.pub"), pl.SSHCert, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if len(pl.SSHHostCA) > 0 {
+		if err := os.WriteFile(filepath.Join(cfg.IdentityDir, "ssh_host_ca.pub"), pl.SSHHostCA, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	return enroll.LoadIdentity(cfg.IdentityDir)
 }

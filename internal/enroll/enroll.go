@@ -19,6 +19,7 @@ import (
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
+	"golang.org/x/crypto/ssh"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
@@ -33,6 +34,7 @@ type Config struct {
 
 type Identity struct {
 	CertPEM, KeyPEM, CABundlePEM []byte
+	SSHHostCert, SSHUserCA       []byte
 	TLS                          tls.Certificate
 }
 
@@ -54,7 +56,7 @@ func generateCSR(hostID string) (csrDER, keyPEM []byte, err error) {
 	return csrDER, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), nil
 }
 
-func WriteIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
+func WriteIdentity(dir string, certPEM, keyPEM, caPEM, sshHostCert, sshUserCA []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -64,7 +66,20 @@ func WriteIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
 	if err := os.WriteFile(filepath.Join(dir, "tls.key"), keyPEM, 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "ca.crt"), caPEM, 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), caPEM, 0o644); err != nil {
+		return err
+	}
+	if len(sshHostCert) > 0 {
+		if err := os.WriteFile(filepath.Join(dir, "ssh_host_cert.pub"), sshHostCert, 0o644); err != nil {
+			return err
+		}
+	}
+	if len(sshUserCA) > 0 {
+		if err := os.WriteFile(filepath.Join(dir, "ssh_user_ca.pub"), sshUserCA, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func LoadIdentity(dir string) (*Identity, error) {
@@ -85,7 +100,18 @@ func LoadIdentity(dir string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Identity{CertPEM: certPEM, KeyPEM: keyPEM, CABundlePEM: caPEM, TLS: tc}, nil
+	sshHostCert, err := os.ReadFile(filepath.Join(dir, "ssh_host_cert.pub"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	sshUserCA, err := os.ReadFile(filepath.Join(dir, "ssh_user_ca.pub"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	return &Identity{
+		CertPEM: certPEM, KeyPEM: keyPEM, CABundlePEM: caPEM,
+		SSHHostCert: sshHostCert, SSHUserCA: sshUserCA, TLS: tc,
+	}, nil
 }
 
 // EnsureIdentity loads the persisted identity, or joins to obtain one.
@@ -115,7 +141,7 @@ func EnsureIdentity(ctx context.Context, cfg Config) (*Identity, error) {
 		return nil, err
 	}
 	certChain := append(append([]byte{}, resp.CertPem...), resp.ChainPem...)
-	if err := WriteIdentity(cfg.IdentityDir, certChain, keyPEM, resp.CaBundlePem); err != nil {
+	if err := WriteIdentity(cfg.IdentityDir, certChain, keyPEM, resp.CaBundlePem, resp.SshHostCert, resp.SshUserCa); err != nil {
 		return nil, err
 	}
 	return LoadIdentity(cfg.IdentityDir)
@@ -141,7 +167,7 @@ func recoverIdentity(dir string) {
 // pair, stages the full identity in dir.new, verifies it, then swaps it into place
 // (dir→dir.old, dir.new→dir, remove backup). The previous identity stays loadable
 // on any failure.
-func ReplaceIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
+func ReplaceIdentity(dir string, certPEM, keyPEM, caPEM, sshHostCert, sshUserCA []byte) error {
 	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
 		return fmt.Errorf("enroll: refusing to persist unloadable identity: %w", err)
 	}
@@ -149,7 +175,7 @@ func ReplaceIdentity(dir string, certPEM, keyPEM, caPEM []byte) error {
 	if err := os.RemoveAll(stage); err != nil {
 		return err
 	}
-	if err := WriteIdentity(stage, certPEM, keyPEM, caPEM); err != nil {
+	if err := WriteIdentity(stage, certPEM, keyPEM, caPEM, sshHostCert, sshUserCA); err != nil {
 		return err
 	}
 	if _, err := LoadIdentity(stage); err != nil {
@@ -240,10 +266,33 @@ func RenewOnce(ctx context.Context, cfg RenewConfig) (int64, error) {
 		return 0, err
 	}
 	certChain := append(append([]byte{}, resp.CertPem...), resp.ChainPem...)
-	if err := ReplaceIdentity(cfg.IdentityDir, certChain, keyPEM, resp.CaBundlePem); err != nil {
+	if err := ReplaceIdentity(cfg.IdentityDir, certChain, keyPEM, resp.CaBundlePem, resp.SshHostCert, resp.SshUserCa); err != nil {
 		return 0, err
 	}
 	return CurrentGeneration(cfg.IdentityDir)
+}
+
+// SSHHostSigner builds the agent's SSH host cert signer from its Ed25519 host key + host cert.
+func SSHHostSigner(id *Identity) (ssh.Signer, error) {
+	signer, err := ssh.ParsePrivateKey(id.KeyPEM) // Ed25519 PKCS8 → ssh.Signer
+	if err != nil {
+		return nil, err
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(id.SSHHostCert)
+	if err != nil {
+		return nil, err
+	}
+	cert, ok := pub.(*ssh.Certificate)
+	if !ok {
+		return nil, fmt.Errorf("enroll: ssh_host_cert is not a certificate")
+	}
+	return ssh.NewCertSigner(cert, signer)
+}
+
+// SSHUserCA parses the distributed SSH User CA public key.
+func SSHUserCA(id *Identity) (ssh.PublicKey, error) {
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(id.SSHUserCA)
+	return pub, err
 }
 
 // RenewLoop renews on a jittered schedule, retrying with backoff+alarm until expiry.

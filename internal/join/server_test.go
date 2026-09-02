@@ -19,6 +19,7 @@ import (
 	"github.com/zufardhiyaulhaq/ochyros/internal/gen"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/token"
+	"golang.org/x/crypto/ssh"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -186,5 +187,35 @@ func TestServerTLSPresentsRoot(t *testing.T) {
 	root := caObj.TrustBundle()[0]
 	if !bytes.Equal(chain[len(chain)-1], root.Raw) {
 		t.Fatalf("presented chain's last entry is not the CA root")
+	}
+}
+
+// TestJoinIssuesSSHHostCert asserts Join returns an SSH host certificate that
+// chains to the SSH Host CA, plus the SSH User CA public key.
+func TestJoinIssuesSSHHostCert(t *testing.T) {
+	s, b, caObj := fixtures(t)
+	full := storeToken(t, b)
+	resp, err := s.Join(context.Background(), &apiv1.JoinRequest{Token: full, Csr: makeCSR(t, "node-7"), HostId: "node-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.SshHostCert) == 0 || len(resp.SshUserCa) == 0 {
+		t.Fatal("join must return ssh_host_cert and ssh_user_ca")
+	}
+	hostPub, _, _, _, err := ssh.ParseAuthorizedKey(resp.SshHostCert)
+	if err != nil {
+		t.Fatalf("ssh_host_cert not an authorized key: %v", err)
+	}
+	cert, ok := hostPub.(*ssh.Certificate)
+	if !ok || cert.CertType != ssh.HostCert {
+		t.Fatal("ssh_host_cert is not a host certificate")
+	}
+	caAuth, _ := caObj.SSHHostCAAuthorizedKey()
+	caPub, _, _, _, _ := ssh.ParseAuthorizedKey(caAuth)
+	checker := &ssh.CertChecker{IsHostAuthority: func(a ssh.PublicKey, _ string) bool {
+		return bytes.Equal(a.Marshal(), caPub.Marshal())
+	}}
+	if err := checker.CheckHostKey("node-7:22", nil, cert); err != nil {
+		t.Fatalf("ssh host cert does not chain to the SSH Host CA: %v", err)
 	}
 }

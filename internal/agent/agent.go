@@ -7,14 +7,30 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"time"
 
 	"github.com/zufardhiyaulhaq/ochyros/internal/tunnel"
 	"github.com/zufardhiyaulhaq/ochyros/internal/wire"
 )
 
-type Config struct {
-	Allowlist []string // exact host:port targets the proxy may name (SSRF guard)
+// SSHHandler serves the SSH wire protocol on a relayed stream. *sshsrv.Server satisfies it.
+type SSHHandler interface {
+	Serve(stream net.Conn, sessionID string) error
 }
+
+type Config struct {
+	Allowlist []string   // exact host:port targets the proxy may name (SSRF guard)
+	SSH       SSHHandler // optional; when set, Protocol=="ssh" streams go here
+}
+
+// prefixConn presents br's buffered-then-stream bytes for reads while delegating
+// writes/close/addrs/deadlines to the underlying stream.
+type prefixConn struct {
+	r io.Reader
+	net.Conn
+}
+
+func (c prefixConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 func allowed(target string, allow []string) bool {
 	return slices.Contains(allow, target)
@@ -34,9 +50,26 @@ func Serve(ctx context.Context, t tunnel.Tunnel, cfg Config) error {
 func handle(stream net.Conn, cfg Config) {
 	defer stream.Close()
 	br := bufio.NewReader(stream)
+	// Bound the time to read the routing preamble, then clear the deadline so the
+	// relay/SSH session (which keeps using the underlying stream) is not time-bounded.
+	_ = stream.SetReadDeadline(time.Now().Add(10 * time.Second))
 	req, err := wire.ReadDialRequest(br)
 	if err != nil {
 		slog.Warn("agent: bad preamble", "err", err)
+		return
+	}
+	_ = stream.SetReadDeadline(time.Time{})
+	if req.Protocol == "ssh" {
+		if cfg.SSH == nil {
+			slog.Warn("agent: ssh stream but no SSH handler configured")
+			return
+		}
+		// br may hold session bytes already read past the preamble; present them
+		// first, then the raw stream, while delegating writes/close to stream.
+		sc := prefixConn{r: io.MultiReader(br, stream), Conn: stream}
+		if err := cfg.SSH.Serve(sc, req.RequestID); err != nil {
+			slog.Warn("agent: ssh session ended", "err", err, "request_id", req.RequestID)
+		}
 		return
 	}
 	if !allowed(req.Target, cfg.Allowlist) {

@@ -43,13 +43,13 @@ func freshIdentity(t *testing.T, host string) (certChain, keyPEM, caPEM []byte) 
 func TestReplaceIdentityAtomic(t *testing.T) {
 	dir := t.TempDir()
 	c1, k1, ca1 := freshIdentity(t, "n1")
-	if err := WriteIdentity(dir, c1, k1, ca1); err != nil {
+	if err := WriteIdentity(dir, c1, k1, ca1, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	// a mismatched cert/key must be REFUSED, leaving the old identity intact
 	c2, _, ca2 := freshIdentity(t, "n1")
 	_, badKey, _ := freshIdentity(t, "n1") // a different, non-matching key
-	if err := ReplaceIdentity(dir, c2, badKey, ca2); err == nil {
+	if err := ReplaceIdentity(dir, c2, badKey, ca2, nil, nil); err == nil {
 		t.Fatal("ReplaceIdentity accepted a mismatched cert/key")
 	}
 	if _, err := LoadIdentity(dir); err != nil {
@@ -57,7 +57,7 @@ func TestReplaceIdentityAtomic(t *testing.T) {
 	}
 	// a valid replace swaps in the new identity and it loads
 	c3, k3, ca3 := freshIdentity(t, "n1")
-	if err := ReplaceIdentity(dir, c3, k3, ca3); err != nil {
+	if err := ReplaceIdentity(dir, c3, k3, ca3, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	id, err := LoadIdentity(dir)
@@ -91,10 +91,10 @@ func TestRecoverIdentityCrashWindows(t *testing.T) {
 	dirA := filepath.Join(t.TempDir(), "id")
 	cNew, kNew, caNew := freshIdentity(t, "newone")
 	cOld, kOld, caOld := freshIdentity(t, "oldone")
-	if err := WriteIdentity(dirA+".new", cNew, kNew, caNew); err != nil {
+	if err := WriteIdentity(dirA+".new", cNew, kNew, caNew, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteIdentity(dirA+".old", cOld, kOld, caOld); err != nil {
+	if err := WriteIdentity(dirA+".old", cOld, kOld, caOld, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	id, err := LoadIdentity(dirA) // triggers recoverIdentity → adopt dir.new
@@ -115,7 +115,7 @@ func TestRecoverIdentityCrashWindows(t *testing.T) {
 	// recoverIdentity must adopt dir.old.
 	dirB := filepath.Join(t.TempDir(), "id")
 	c2, k2, ca2 := freshIdentity(t, "onlyold")
-	if err := WriteIdentity(dirB+".old", c2, k2, ca2); err != nil {
+	if err := WriteIdentity(dirB+".old", c2, k2, ca2, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	id2, err := LoadIdentity(dirB) // triggers recoverIdentity → adopt dir.old

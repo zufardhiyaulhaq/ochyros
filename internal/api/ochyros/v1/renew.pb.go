@@ -70,6 +70,8 @@ type RenewResponse struct {
 	CertPem       []byte                 `protobuf:"bytes,1,opt,name=cert_pem,json=certPem,proto3" json:"cert_pem,omitempty"`
 	ChainPem      []byte                 `protobuf:"bytes,2,opt,name=chain_pem,json=chainPem,proto3" json:"chain_pem,omitempty"`
 	CaBundlePem   []byte                 `protobuf:"bytes,3,opt,name=ca_bundle_pem,json=caBundlePem,proto3" json:"ca_bundle_pem,omitempty"`
+	SshHostCert   []byte                 `protobuf:"bytes,4,opt,name=ssh_host_cert,json=sshHostCert,proto3" json:"ssh_host_cert,omitempty"`
+	SshUserCa     []byte                 `protobuf:"bytes,5,opt,name=ssh_user_ca,json=sshUserCa,proto3" json:"ssh_user_ca,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -125,6 +127,20 @@ func (x *RenewResponse) GetCaBundlePem() []byte {
 	return nil
 }
 
+func (x *RenewResponse) GetSshHostCert() []byte {
+	if x != nil {
+		return x.SshHostCert
+	}
+	return nil
+}
+
+func (x *RenewResponse) GetSshUserCa() []byte {
+	if x != nil {
+		return x.SshUserCa
+	}
+	return nil
+}
+
 var File_ochyros_v1_renew_proto protoreflect.FileDescriptor
 
 const file_ochyros_v1_renew_proto_rawDesc = "" +
@@ -132,11 +148,13 @@ const file_ochyros_v1_renew_proto_rawDesc = "" +
 	"\x16ochyros/v1/renew.proto\x12\n" +
 	"ochyros.v1\" \n" +
 	"\fRenewRequest\x12\x10\n" +
-	"\x03csr\x18\x01 \x01(\fR\x03csr\"k\n" +
+	"\x03csr\x18\x01 \x01(\fR\x03csr\"\xaf\x01\n" +
 	"\rRenewResponse\x12\x19\n" +
 	"\bcert_pem\x18\x01 \x01(\fR\acertPem\x12\x1b\n" +
 	"\tchain_pem\x18\x02 \x01(\fR\bchainPem\x12\"\n" +
-	"\rca_bundle_pem\x18\x03 \x01(\fR\vcaBundlePem2L\n" +
+	"\rca_bundle_pem\x18\x03 \x01(\fR\vcaBundlePem\x12\"\n" +
+	"\rssh_host_cert\x18\x04 \x01(\fR\vsshHostCert\x12\x1e\n" +
+	"\vssh_user_ca\x18\x05 \x01(\fR\tsshUserCa2L\n" +
 	"\fRenewService\x12<\n" +
 	"\x05Renew\x12\x18.ochyros.v1.RenewRequest\x1a\x19.ochyros.v1.RenewResponseBBZ@github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1;apiv1b\x06proto3"
 

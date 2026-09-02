@@ -3,6 +3,6 @@ package ochyros.v1;
 option go_package = "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1;apiv1";
 
 message JoinRequest  { string token = 1; bytes csr = 2; string host_id = 3; map<string,string> labels = 4; }
-message JoinResponse { bytes cert_pem = 1; bytes chain_pem = 2; bytes ca_bundle_pem = 3; }
+message JoinResponse { bytes cert_pem = 1; bytes chain_pem = 2; bytes ca_bundle_pem = 3; bytes ssh_host_cert = 4; bytes ssh_user_ca = 5; }
 
 service JoinService { rpc Join(JoinRequest) returns (JoinResponse); }

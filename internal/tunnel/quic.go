@@ -7,6 +7,7 @@ import (
 	"net"
 
 	"github.com/quic-go/quic-go"
+	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 )
 
 type quicTransport struct{}
@@ -37,6 +38,10 @@ func (t *quicTunnel) AcceptStream(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	return t.wrap(s), nil
+}
+
+func (t *quicTunnel) PeerIdentity() (identity.SpiffeID, bool) {
+	return spiffeFromState(t.conn.ConnectionState().TLS)
 }
 
 func (t *quicTunnel) Close() error {

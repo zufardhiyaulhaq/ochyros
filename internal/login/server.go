@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/oauth2"
 
 	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
@@ -35,6 +36,8 @@ type sealedPayload struct {
 	CertPEM     []byte `json:"cert_pem"`
 	ChainPEM    []byte `json:"chain_pem"`
 	CABundlePEM []byte `json:"ca_bundle_pem"`
+	SSHCert     []byte `json:"ssh_cert"`    // marshaled SSH user cert (authorized_keys line)
+	SSHHostCA   []byte `json:"ssh_host_ca"` // SSH Host CA authorized key (for known_hosts)
 }
 
 type session struct {
@@ -281,7 +284,25 @@ func (s *Server) callbackHandler(w http.ResponseWriter, r *http.Request) {
 		fail("issue_failed")
 		return
 	}
-	payload, err := json.Marshal(sealedPayload{CertPEM: bundle.CertPEM, ChainPEM: bundle.ChainPEM, CABundlePEM: s.ca.TrustBundlePEM()})
+	sshUserPub, err := ssh.NewPublicKey(ed25519.PublicKey(sess.cliPubKey))
+	if err != nil {
+		fail("issue_failed")
+		return
+	}
+	sshCert, err := s.ca.SignSSHUser(sshUserPub, id.String(), 12*time.Hour)
+	if err != nil {
+		fail("issue_failed")
+		return
+	}
+	sshHostCA, err := s.ca.SSHHostCAAuthorizedKey()
+	if err != nil {
+		fail("server_error")
+		return
+	}
+	payload, err := json.Marshal(sealedPayload{
+		CertPEM: bundle.CertPEM, ChainPEM: bundle.ChainPEM, CABundlePEM: s.ca.TrustBundlePEM(),
+		SSHCert: ssh.MarshalAuthorizedKey(sshCert), SSHHostCA: sshHostCA,
+	})
 	if err != nil {
 		fail("server_error")
 		return

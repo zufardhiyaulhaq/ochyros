@@ -6,11 +6,13 @@ import (
 	"crypto/x509"
 	"errors"
 	"log"
+	"time"
 
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
 	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
 	"github.com/zufardhiyaulhaq/ochyros/internal/gen"
+	"golang.org/x/crypto/ssh"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
@@ -82,6 +84,23 @@ func (s *renewSvc) Renew(ctx context.Context, req *apiv1.RenewRequest) (*apiv1.R
 	if err != nil {
 		return nil, status.Error(codes.Internal, "issuance failed")
 	}
+	// Re-issue the SSH host cert over the same key (host id = the caller's SPIFFE id),
+	// plus the SSH User CA public key, so the node's SSH material renews with its X.509 cert.
+	sshHostPub, err := ssh.NewPublicKey(csr.PublicKey)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "renew failed")
+	}
+	sshCert, err := s.ca.SignSSHHost(sshHostPub, sid.ID, 24*time.Hour)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "renew failed")
+	}
+	sshUserCA, err := s.ca.SSHUserCAAuthorizedKey()
+	if err != nil {
+		return nil, status.Error(codes.Internal, "renew failed")
+	}
 	log.Printf("renew result=ok sid=%q gen=%d", sid.String(), next)
-	return &apiv1.RenewResponse{CertPem: bundle.CertPEM, ChainPem: bundle.ChainPEM, CaBundlePem: s.ca.TrustBundlePEM()}, nil
+	return &apiv1.RenewResponse{
+		CertPem: bundle.CertPEM, ChainPem: bundle.ChainPEM, CaBundlePem: s.ca.TrustBundlePEM(),
+		SshHostCert: ssh.MarshalAuthorizedKey(sshCert), SshUserCa: sshUserCA,
+	}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"log"
 	"regexp"
+	"time"
 
 	apiv1 "github.com/zufardhiyaulhaq/ochyros/internal/api/ochyros/v1"
 	"github.com/zufardhiyaulhaq/ochyros/internal/backend"
@@ -14,6 +15,7 @@ import (
 	"github.com/zufardhiyaulhaq/ochyros/internal/gen"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/token"
+	"golang.org/x/crypto/ssh"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -95,6 +97,26 @@ func (s *server) Join(ctx context.Context, req *apiv1.JoinRequest) (*apiv1.JoinR
 		log.Printf("join method=token host_id=%q result=error reason=gen_reset", req.HostId)
 		return nil, status.Error(codes.Internal, "join failed")
 	}
+	// 6. SSH host cert over the same key the X.509 host cert certified (csr.PublicKey),
+	// plus the SSH User CA public key so the node can trust user certs it will serve.
+	sshHostPub, err := ssh.NewPublicKey(csr.PublicKey)
+	if err != nil {
+		log.Printf("join method=token host_id=%q result=error reason=ssh_pub", req.HostId)
+		return nil, status.Error(codes.Internal, "issuance failed")
+	}
+	sshCert, err := s.ca.SignSSHHost(sshHostPub, req.HostId, 24*time.Hour)
+	if err != nil {
+		log.Printf("join method=token host_id=%q result=error reason=ssh_sign", req.HostId)
+		return nil, status.Error(codes.Internal, "issuance failed")
+	}
+	sshUserCA, err := s.ca.SSHUserCAAuthorizedKey()
+	if err != nil {
+		log.Printf("join method=token host_id=%q result=error reason=ssh_user_ca", req.HostId)
+		return nil, status.Error(codes.Internal, "issuance failed")
+	}
 	log.Printf("join method=token host_id=%q token_id=%q spiffe=%s result=ok", req.HostId, tokID, id.String())
-	return &apiv1.JoinResponse{CertPem: bundle.CertPEM, ChainPem: bundle.ChainPEM, CaBundlePem: s.ca.TrustBundlePEM()}, nil
+	return &apiv1.JoinResponse{
+		CertPem: bundle.CertPEM, ChainPem: bundle.ChainPEM, CaBundlePem: s.ca.TrustBundlePEM(),
+		SshHostCert: ssh.MarshalAuthorizedKey(sshCert), SshUserCa: sshUserCA,
+	}, nil
 }

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 )
@@ -46,6 +48,20 @@ func TestRunLoginPersistsIdentity(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "tls.key")); err != nil {
 		t.Fatalf("identity not persisted: %v", err)
+	}
+	for _, f := range []string{"id_ed25519", "id_ed25519-cert.pub", "ssh_host_ca.pub"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Fatalf("missing %s: %v", f, err)
+		}
+	}
+	// the SSH user cert must validate against the SSH User CA
+	certBytes, _ := os.ReadFile(filepath.Join(dir, "id_ed25519-cert.pub"))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(certBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert, ok := pub.(*ssh.Certificate); !ok || cert.CertType != ssh.UserCert {
+		t.Fatal("id_ed25519-cert.pub is not an SSH user certificate")
 	}
 }
 

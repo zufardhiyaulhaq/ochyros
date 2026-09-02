@@ -1,8 +1,6 @@
 package wire
 
 import (
-	"bufio"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,35 +23,14 @@ func WriteDialRequest(w io.Writer, r DialRequest) error {
 	if err != nil {
 		return err
 	}
-	if len(body) > MaxPreambleBytes {
-		return fmt.Errorf("wire: preamble too large (%d bytes)", len(body))
-	}
-	var lenbuf [binary.MaxVarintLen64]byte
-	n := binary.PutUvarint(lenbuf[:], uint64(len(body)))
-	if _, err := w.Write(lenbuf[:n]); err != nil {
-		return err
-	}
-	_, err = w.Write(body)
-	return err
+	return writeFramed(w, body)
 }
 
 // ReadDialRequest reads one length-prefixed JSON preamble.
 func ReadDialRequest(r io.Reader) (DialRequest, error) {
-	br, ok := r.(io.ByteReader)
-	if !ok {
-		br = bufio.NewReader(r)
-		r = br.(io.Reader)
-	}
-	n, err := binary.ReadUvarint(br)
+	body, err := readFramed(r)
 	if err != nil {
-		return DialRequest{}, fmt.Errorf("wire: read length: %w", err)
-	}
-	if n > MaxPreambleBytes {
-		return DialRequest{}, fmt.Errorf("wire: preamble length %d exceeds max", n)
-	}
-	body := make([]byte, n)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return DialRequest{}, fmt.Errorf("wire: read body: %w", err)
+		return DialRequest{}, err
 	}
 	var dr DialRequest
 	if err := json.Unmarshal(body, &dr); err != nil {
