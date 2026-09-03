@@ -4,12 +4,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"log/slog"
 	"net"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/cobra"
 	"github.com/zufardhiyaulhaq/ochyros/internal/agent"
 	"github.com/zufardhiyaulhaq/ochyros/internal/enroll"
+	"github.com/zufardhiyaulhaq/ochyros/internal/hostid"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
 	"github.com/zufardhiyaulhaq/ochyros/internal/session"
 	"github.com/zufardhiyaulhaq/ochyros/internal/sshsrv"
@@ -36,12 +38,22 @@ func newAgentCmd() *cobra.Command {
 		identityDir string
 		transport   string
 		debugAddr   string
+		provMode    string
 	)
 	cmd := &cobra.Command{
 		Use:   "agent",
 		Short: "Run the agent",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			telemetry.SetupLogging()
+
+			mode, err := validateMode(provMode)
+			if err != nil {
+				return err
+			}
+			slog.Info("host user resolution", "cgo", hostid.CGOEnabled, "mode", mode)
+			if directoryNeedsCGO(mode, hostid.CGOEnabled) {
+				slog.Warn("provisioning-mode=directory but this is a static (nocgo) build; SSSD/AD users will not resolve — rebuild with cgo or use require mode")
+			}
 
 			id, err := enroll.EnsureIdentity(cmd.Context(), enroll.Config{IdentityDir: identityDir})
 			if err != nil {
@@ -129,5 +141,19 @@ func newAgentCmd() *cobra.Command {
 	cmd.Flags().StringVar(&identityDir, "identity-dir", "./identity", "persisted host identity dir (see join)")
 	cmd.Flags().StringVar(&transport, "transport", "quic", "tunnel transport: quic or yamux")
 	cmd.Flags().StringVar(&debugAddr, "debug-addr", "127.0.0.1:8081", "address for /healthz and /metrics")
+	cmd.Flags().StringVar(&provMode, "provisioning-mode", "require", "host user provisioning: require|directory")
 	return cmd
+}
+
+func validateMode(s string) (hostid.Mode, error) {
+	m := hostid.Mode(s)
+	if m != hostid.ModeRequire && m != hostid.ModeDirectory {
+		return "", fmt.Errorf("agent: invalid --provisioning-mode %q (require|directory)", s)
+	}
+	return m, nil
+}
+
+// directoryNeedsCGO reports whether the given mode requires cgo that this build lacks.
+func directoryNeedsCGO(mode hostid.Mode, cgo bool) bool {
+	return mode == hostid.ModeDirectory && !cgo
 }

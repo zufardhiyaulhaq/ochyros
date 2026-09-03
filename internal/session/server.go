@@ -52,7 +52,7 @@ func Serve(stream net.Conn, serverTLS *tls.Config, allowEnv []string, m *telemet
 		_ = writeControl(fw, Control{Type: "exit", Exit: &ExitMsg{Status: 1}})
 		return nil
 	}
-	slog.Info("audit session.start", "protocol", "native", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "user", userID, "pty", st.PTY)
+	slog.Info("audit session.start", "protocol", "native", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "user", userID, "pty", st.PTY, u.HostIdentityAttr())
 
 	spec := hostid.SessionSpec{Command: st.Command, PTY: st.PTY, Term: st.Term, Cols: st.Cols, Rows: st.Rows, SessionID: sessionID, Env: st.Env}
 	ptmx, wait, setsize, err := hostid.Start(u, spec, allowEnv, nil)

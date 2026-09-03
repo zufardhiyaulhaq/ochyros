@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/user"
@@ -19,7 +20,22 @@ type User struct {
 	Uid, Gid    uint32
 	Home, Shell string
 	Groups      []uint32
-	Source      string // "files" in M3a (NSS-directory is M3c)
+	Source      string // files|sss|unknown (detected from /etc/passwd)
+}
+
+// Mode is the host-user provisioning mode (agent-level in M3c-1; per-role in M4).
+type Mode string
+
+const (
+	ModeRequire   Mode = "require"   // user must already exist (default)
+	ModeDirectory Mode = "directory" // resolve via NSS/SSSD (needs a cgo build)
+)
+
+// HostIdentityAttr returns the host_identity audit group for u.
+func (u *User) HostIdentityAttr() slog.Attr {
+	return slog.Group("host_identity",
+		"login", u.Login, "uid", u.Uid, "gid", u.Gid, "groups", u.Groups,
+		"home", u.Home, "shell", u.Shell, "source", u.Source, "created_by_ochyros", false)
 }
 
 type SessionSpec struct {
@@ -55,7 +71,7 @@ func Resolve(login string) (*User, error) {
 	}
 	return &User{
 		Login: u.Username, Uid: uint32(uid), Gid: uint32(gid),
-		Home: u.HomeDir, Shell: defaultShell(), Groups: groups, Source: "files",
+		Home: u.HomeDir, Shell: defaultShell(), Groups: groups, Source: detectSource(u.Username),
 	}, nil
 }
 

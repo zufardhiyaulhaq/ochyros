@@ -58,7 +58,7 @@ func (s *Server) serveSession(conn *ssh.ServerConn, nc ssh.NewChannel, sessionID
 		if os.Geteuid() != 0 {
 			slog.Warn("sshsrv: agent not root; running as current user (dev mode)", "requested_login", u.Login)
 		}
-		slog.Info("audit session.start", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "node", s.cfg.NodeID, "pty", spec.PTY)
+		slog.Info("audit session.start", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "node", s.cfg.NodeID, "pty", spec.PTY, u.HostIdentityAttr())
 		ptmx, wait, ss, err := hostid.Start(u, spec, s.cfg.AllowEnv, nil)
 		if err != nil {
 			if s.cfg.Metrics != nil {
