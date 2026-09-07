@@ -16,7 +16,7 @@ import (
 func TestServeExecEcho(t *testing.T) {
 	serverTLS, clientTLS, _ := mtlsPair(t, "node-7")
 	a, b := socketPair(t)
-	go Serve(a, serverTLS, nil, nil, "sess-1")
+	go Serve(a, serverTLS, nil, nil, nil, "sess-1")
 
 	tc := tls.Client(b, clientTLS)
 	if err := tc.Handshake(); err != nil {
@@ -59,7 +59,7 @@ func TestServeRejectsWrongCAClient(t *testing.T) {
 	serverTLS, _, _ := mtlsPair(t, "node-7")
 	_, otherClient, _ := mtlsPair(t, "node-7") // a DIFFERENT CA's client cert
 	a, b := socketPair(t)
-	go Serve(a, serverTLS, nil, nil, "sess-x")
+	go Serve(a, serverTLS, nil, nil, nil, "sess-x")
 	tc := tls.Client(b, otherClient)
 	if err := tc.Handshake(); err == nil {
 		t.Fatal("a client cert from an untrusted CA must fail the agent handshake")
@@ -81,7 +81,7 @@ func TestServeRejectsHostCert(t *testing.T) {
 		InsecureSkipVerify: true}
 	a, b := socketPair(t)
 	errc := make(chan error, 1)
-	go func() { errc <- Serve(a, serverTLS, nil, nil, "sess-h") }()
+	go func() { errc <- Serve(a, serverTLS, nil, nil, nil, "sess-h") }()
 	tc := tls.Client(b, hostClient)
 	_ = tc.Handshake() // host cert chains to root, so the TLS handshake itself succeeds
 	select {

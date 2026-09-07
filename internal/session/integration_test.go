@@ -28,7 +28,7 @@ import (
 type sessAdapter struct{ tls *tls.Config }
 
 func (a sessAdapter) Serve(stream net.Conn, sessionID string) error {
-	return session.Serve(stream, a.tls, nil, nil, sessionID)
+	return session.Serve(stream, a.tls, nil, nil, nil, sessionID)
 }
 
 func hostLeaf(t *testing.T, c *ca.CA, id string) (tls.Certificate, ed25519.PublicKey) {

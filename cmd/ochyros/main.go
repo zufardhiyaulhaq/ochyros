@@ -15,7 +15,7 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{Use: "ochyros", Short: "Ochyros access platform"}
 	root.SilenceUsage = true
 	root.SilenceErrors = true
-	root.AddCommand(newProxyCmd(), newAgentCmd(), newGenCertsCmd(), newAuthCmd(), newJoinCmd(), newRenewCmd())
+	root.AddCommand(newProxyCmd(), newAgentCmd(), newGenCertsCmd(), newAuthCmd(), newJoinCmd(), newRenewCmd(), newSessionHelperCmd())
 	return root
 }
 

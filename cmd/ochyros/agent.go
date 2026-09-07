@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/cobra"
@@ -13,6 +14,7 @@ import (
 	"github.com/zufardhiyaulhaq/ochyros/internal/enroll"
 	"github.com/zufardhiyaulhaq/ochyros/internal/hostid"
 	"github.com/zufardhiyaulhaq/ochyros/internal/identity"
+	"github.com/zufardhiyaulhaq/ochyros/internal/pam"
 	"github.com/zufardhiyaulhaq/ochyros/internal/session"
 	"github.com/zufardhiyaulhaq/ochyros/internal/sshsrv"
 	"github.com/zufardhiyaulhaq/ochyros/internal/telemetry"
@@ -25,10 +27,11 @@ type sessionAdapter struct {
 	tls      *tls.Config
 	allowEnv []string
 	m        *telemetry.Metrics
+	launcher hostid.Launcher
 }
 
 func (a sessionAdapter) Serve(stream net.Conn, sessionID string) error {
-	return session.Serve(stream, a.tls, a.allowEnv, a.m, sessionID)
+	return session.Serve(stream, a.tls, a.allowEnv, a.launcher, a.m, sessionID)
 }
 
 func newAgentCmd() *cobra.Command {
@@ -39,6 +42,8 @@ func newAgentCmd() *cobra.Command {
 		transport   string
 		debugAddr   string
 		provMode    string
+		pamEnabled  bool
+		pamService  string
 	)
 	cmd := &cobra.Command{
 		Use:   "agent",
@@ -53,6 +58,18 @@ func newAgentCmd() *cobra.Command {
 			slog.Info("host user resolution", "cgo", hostid.CGOEnabled, "mode", mode)
 			if directoryNeedsCGO(mode, hostid.CGOEnabled) {
 				slog.Warn("provisioning-mode=directory but this is a static (nocgo) build; SSSD/AD users will not resolve — rebuild with cgo or use require mode")
+			}
+
+			if err := validatePAM(pamEnabled, hostid.CGOEnabled); err != nil {
+				return err
+			}
+			if pamEnabled && os.Geteuid() != 0 {
+				slog.Warn("--pam set but agent is not root; PAM open/close will fail per session (deny-wins)")
+			}
+			slog.Info("pam", "enabled", pamEnabled, "service", pamService, "cgo", hostid.CGOEnabled)
+			var launcher hostid.Launcher
+			if pamEnabled {
+				launcher = pam.NewLauncher(pam.Config{Service: pamService})
 			}
 
 			id, err := enroll.EnsureIdentity(cmd.Context(), enroll.Config{IdentityDir: identityDir})
@@ -89,6 +106,7 @@ func newAgentCmd() *cobra.Command {
 				AllowEnv:   []string{"LANG", "LC_ALL", "TERM"},
 				NodeID:     sid.ID,
 				Metrics:    m,
+				Launcher:   launcher,
 			})
 
 			pool := x509.NewCertPool()
@@ -131,7 +149,7 @@ func newAgentCmd() *cobra.Command {
 				Allowlist: allow,
 				TLS:       tunnelTLS,
 				SSH:       sshSrv,
-				Session:   sessionAdapter{tls: sessionTLS, allowEnv: []string{"LANG", "LC_ALL", "TERM"}, m: m},
+				Session:   sessionAdapter{tls: sessionTLS, allowEnv: []string{"LANG", "LC_ALL", "TERM"}, m: m, launcher: launcher},
 				Metrics:   m,
 			})
 		},
@@ -142,7 +160,16 @@ func newAgentCmd() *cobra.Command {
 	cmd.Flags().StringVar(&transport, "transport", "quic", "tunnel transport: quic or yamux")
 	cmd.Flags().StringVar(&debugAddr, "debug-addr", "127.0.0.1:8081", "address for /healthz and /metrics")
 	cmd.Flags().StringVar(&provMode, "provisioning-mode", "require", "host user provisioning: require|directory")
+	cmd.Flags().BoolVar(&pamEnabled, "pam", false, "run sessions under a PAM transaction (account + session; requires a cgo build and root)")
+	cmd.Flags().StringVar(&pamService, "pam-service", "ochyros", "PAM service name (/etc/pam.d/<name>)")
 	return cmd
+}
+
+func validatePAM(enabled, cgo bool) error {
+	if enabled && !cgo {
+		return fmt.Errorf("agent: --pam requires a cgo build (this binary is static/nocgo)")
+	}
+	return nil
 }
 
 func validateMode(s string) (hostid.Mode, error) {

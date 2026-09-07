@@ -21,6 +21,31 @@ func TestValidateMode(t *testing.T) {
 	}
 }
 
+func TestValidatePAM(t *testing.T) {
+	if err := validatePAM(true, true); err != nil {
+		t.Fatalf("pam+cgo must be ok: %v", err)
+	}
+	if err := validatePAM(false, false); err != nil {
+		t.Fatalf("no-pam must be ok: %v", err)
+	}
+	if err := validatePAM(true, false); err == nil {
+		t.Fatal("pam on a nocgo build must error")
+	}
+}
+
+func TestSessionHelperVerbRegistered(t *testing.T) {
+	root := newRootCmd()
+	for _, c := range root.Commands() {
+		if c.Name() == "__session-helper" {
+			if !c.Hidden {
+				t.Fatal("__session-helper must be Hidden")
+			}
+			return
+		}
+	}
+	t.Fatal("__session-helper verb not registered on root")
+}
+
 func TestDirectoryNeedsCGO(t *testing.T) {
 	if !directoryNeedsCGO(hostid.ModeDirectory, false) {
 		t.Fatal("directory + no-cgo must warn")

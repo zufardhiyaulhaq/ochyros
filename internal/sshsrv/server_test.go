@@ -2,9 +2,13 @@
 package sshsrv
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"io"
+	"log/slog"
 	"net"
+	"os"
 	"os/user"
 	"strings"
 	"testing"
@@ -15,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/zufardhiyaulhaq/ochyros/internal/ca"
+	"github.com/zufardhiyaulhaq/ochyros/internal/hostid"
 	"github.com/zufardhiyaulhaq/ochyros/internal/telemetry"
 )
 
@@ -219,6 +224,43 @@ func TestNonSessionChannelRejected(t *testing.T) {
 	defer cl.Close()
 	if _, _, err := cl.OpenChannel("direct-tcpip", nil); err == nil {
 		t.Fatal("non-session channel must be rejected")
+	}
+}
+
+type denyLauncher struct{ de *hostid.DenyError }
+
+func (d denyLauncher) Launch(u *hostid.User, s hostid.SessionSpec, allowEnv []string, out io.Writer) (*os.File, func() (int, error), func(cols, rows uint16) error, error) {
+	return nil, nil, nil, d.de
+}
+
+func TestSSHSessionPAMDeny(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+
+	c := testCA(t)
+	srv := New(Config{
+		UserCA: userCAPub(t, c), HostSigner: hostSigner(t, c), NodeID: "node-7",
+		Launcher: denyLauncher{de: &hostid.DenyError{Stage: "acct_mgmt", Reason: "expired", Code: 13}},
+	})
+	cu, _ := user.Current() // resolves; deny happens at Launch
+	cl, err := dialServer(t, srv, ssh.PublicKeys(userCertSigner(t, c)), cu.Username)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer cl.Close()
+	sess, _ := cl.NewSession()
+	defer sess.Close()
+	out, err := sess.Output("echo hi")
+	if err == nil {
+		t.Fatal("PAM deny must fail the exec (non-zero exit)")
+	}
+	if strings.Contains(string(out), "hi") {
+		t.Fatal("no shell output on deny")
+	}
+	if !strings.Contains(buf.String(), "session.denied") || !strings.Contains(buf.String(), "acct_mgmt") {
+		t.Fatalf("missing session.denied audit: %s", buf.String())
 	}
 }
 

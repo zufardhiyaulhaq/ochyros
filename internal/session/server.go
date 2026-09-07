@@ -2,6 +2,7 @@ package session
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -15,7 +16,7 @@ import (
 // Serve terminates the client mTLS on stream (serverTLS presents the agent host cert and
 // RequireAndVerifyClientCert vs the User CA root — this termination is the possession
 // proof), reads control{Start}, runs the session via hostid, and pumps frames. m may be nil.
-func Serve(stream net.Conn, serverTLS *tls.Config, allowEnv []string, m *telemetry.Metrics, sessionID string) error {
+func Serve(stream net.Conn, serverTLS *tls.Config, allowEnv []string, launcher hostid.Launcher, m *telemetry.Metrics, sessionID string) error {
 	tc := tls.Server(stream, serverTLS)
 	if err := tc.Handshake(); err != nil {
 		return err
@@ -52,12 +53,19 @@ func Serve(stream net.Conn, serverTLS *tls.Config, allowEnv []string, m *telemet
 		_ = writeControl(fw, Control{Type: "exit", Exit: &ExitMsg{Status: 1}})
 		return nil
 	}
-	slog.Info("audit session.start", "protocol", "native", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "user", userID, "pty", st.PTY, u.HostIdentityAttr())
+	slog.Info("audit session.start", "protocol", "native", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "user", userID, "pty", st.PTY, "pam", launcher != nil, u.HostIdentityAttr())
 
-	spec := hostid.SessionSpec{Command: st.Command, PTY: st.PTY, Term: st.Term, Cols: st.Cols, Rows: st.Rows, SessionID: sessionID, Env: st.Env}
-	ptmx, wait, setsize, err := hostid.Start(u, spec, allowEnv, nil)
+	spec := hostid.SessionSpec{Command: st.Command, PTY: st.PTY, Term: st.Term, Cols: st.Cols, Rows: st.Rows, SessionID: sessionID, Rhost: userID, Env: st.Env}
+	ptmx, wait, setsize, err := hostid.Start(u, spec, allowEnv, launcher, nil)
 	if err != nil {
-		nativeInc(m, "error")
+		var de *hostid.DenyError
+		if errors.As(err, &de) {
+			nativeInc(m, "denied")
+			slog.Warn("audit session.denied", "protocol", "native", "session_id", sessionID, "login", u.Login, "stage", de.Stage, "reason", de.Reason, "pam_code", de.Code, u.HostIdentityAttr())
+		} else {
+			nativeInc(m, "error")
+			slog.Warn("audit session.error", "protocol", "native", "session_id", sessionID, "login", u.Login, "reason", err.Error())
+		}
 		_ = writeControl(fw, Control{Type: "exit", Exit: &ExitMsg{Status: 1}})
 		return nil
 	}

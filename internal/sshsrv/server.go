@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/zufardhiyaulhaq/ochyros/internal/hostid"
 	"github.com/zufardhiyaulhaq/ochyros/internal/telemetry"
 )
 
@@ -18,6 +19,7 @@ type Config struct {
 	AllowEnv   []string           // env vars a client may set
 	NodeID     string             // this agent's host id (audit)
 	Metrics    *telemetry.Metrics // optional; when nil, no ssh-session metrics are recorded
+	Launcher   hostid.Launcher    // optional; non-nil ⇒ sessions run under the PAM helper
 }
 
 type Server struct{ cfg Config }

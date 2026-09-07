@@ -44,8 +44,31 @@ type SessionSpec struct {
 	Term       string
 	Cols, Rows uint16
 	SessionID  string
+	Rhost      string            // client identity for PAM_RHOST / audit (optional)
 	Env        map[string]string // client-requested; allowlisted in Start
 }
+
+// Launcher launches a session process in place of hostid's default direct launch (e.g. the
+// PAM helper). nil ⇒ Start uses the built-in pty path.
+type Launcher interface {
+	Launch(u *User, s SessionSpec, allowEnv []string, out io.Writer) (*os.File, func() (int, error), func(cols, rows uint16) error, error)
+}
+
+// DenyError is a policy denial from a Launcher (e.g. PAM pam_acct_mgmt / pam_open_session).
+// Servers route it to an audit "session.denied" event; deny-wins (D-08) — no shell runs.
+type DenyError struct {
+	Stage  string // "acct_mgmt" | "open_session"
+	Reason string
+	Code   int // underlying PAM return code
+}
+
+func (e *DenyError) Error() string {
+	return fmt.Sprintf("pam %s denied: %s (code %d)", e.Stage, e.Reason, e.Code)
+}
+
+// BuildEnv returns the child environment (base + allowlisted extras). Exported so the PAM
+// launcher's parent builds it once and passes it to the helper.
+func BuildEnv(u *User, s SessionSpec, allowEnv []string) []string { return buildEnv(u, s, allowEnv) }
 
 // Resolve looks up an OS user via NSS (os/user). require mode: an absent user is an error.
 func Resolve(login string) (*User, error) {
@@ -88,7 +111,10 @@ func defaultShell() string {
 // runs as root. out (optional) receives a copy of the PTY output — an io.Writer seam for
 // M6 recording; pass nil in M3a. Returns the PTY master, a wait func (exit status), and a
 // resize func.
-func Start(u *User, s SessionSpec, allowEnv []string, out io.Writer) (*os.File, func() (int, error), func(cols, rows uint16) error, error) {
+func Start(u *User, s SessionSpec, allowEnv []string, launcher Launcher, out io.Writer) (*os.File, func() (int, error), func(cols, rows uint16) error, error) {
+	if launcher != nil {
+		return launcher.Launch(u, s, allowEnv, out)
+	}
 	var cmd *exec.Cmd
 	if len(s.Command) == 0 {
 		cmd = exec.Command(u.Shell, "-l")

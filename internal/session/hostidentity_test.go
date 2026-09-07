@@ -24,7 +24,7 @@ func TestSessionStartEmitsHostIdentity(t *testing.T) {
 	// Serve keeps logging session.end after the exit frame, so reading buf.String()
 	// mid-flight would race the -race detector).
 	served := make(chan error, 1)
-	go func() { served <- Serve(a, serverTLS, nil, nil, "sess-hi") }()
+	go func() { served <- Serve(a, serverTLS, nil, nil, nil, "sess-hi") }()
 	tc := tls.Client(b, clientTLS)
 	if err := tc.Handshake(); err != nil {
 		t.Fatal(err)

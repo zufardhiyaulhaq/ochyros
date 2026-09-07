@@ -2,6 +2,7 @@
 package sshsrv
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -58,13 +59,22 @@ func (s *Server) serveSession(conn *ssh.ServerConn, nc ssh.NewChannel, sessionID
 		if os.Geteuid() != 0 {
 			slog.Warn("sshsrv: agent not root; running as current user (dev mode)", "requested_login", u.Login)
 		}
-		slog.Info("audit session.start", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "node", s.cfg.NodeID, "pty", spec.PTY, u.HostIdentityAttr())
-		ptmx, wait, ss, err := hostid.Start(u, spec, s.cfg.AllowEnv, nil)
+		slog.Info("audit session.start", "session_id", sessionID, "login", u.Login, "uid", u.Uid, "node", s.cfg.NodeID, "pty", spec.PTY, "pam", s.cfg.Launcher != nil, u.HostIdentityAttr())
+		ptmx, wait, ss, err := hostid.Start(u, spec, s.cfg.AllowEnv, s.cfg.Launcher, nil)
 		if err != nil {
-			if s.cfg.Metrics != nil {
-				s.cfg.Metrics.SSHSessions.WithLabelValues("error").Inc()
+			var de *hostid.DenyError
+			if errors.As(err, &de) {
+				if s.cfg.Metrics != nil {
+					s.cfg.Metrics.SSHSessions.WithLabelValues("denied").Inc()
+				}
+				slog.Warn("audit session.denied", "session_id", sessionID, "login", u.Login, "node", s.cfg.NodeID, "stage", de.Stage, "reason", de.Reason, "pam_code", de.Code, u.HostIdentityAttr())
+				io.WriteString(ch.Stderr(), "access denied: "+de.Reason+"\r\n")
+			} else {
+				if s.cfg.Metrics != nil {
+					s.cfg.Metrics.SSHSessions.WithLabelValues("error").Inc()
+				}
+				io.WriteString(ch.Stderr(), "failed to start session: "+err.Error()+"\r\n")
 			}
-			io.WriteString(ch.Stderr(), "failed to start session: "+err.Error()+"\r\n")
 			done <- 1
 			return
 		}

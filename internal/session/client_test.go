@@ -78,7 +78,7 @@ func fakeProxy(t *testing.T, serverTLS *tls.Config) string {
 					c.Close()
 					return
 				}
-				_ = Serve(preambleConn{r: br, Conn: c}, serverTLS, nil, nil, "sess")
+				_ = Serve(preambleConn{r: br, Conn: c}, serverTLS, nil, nil, nil, "sess")
 			}()
 		}
 	}()
